@@ -2,12 +2,10 @@
 // This must be set before any imports that make HTTPS requests
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 
+import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
-import dotenv from 'dotenv';
 import { researchRouter } from './routes/research.js';
-
-dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 5000;

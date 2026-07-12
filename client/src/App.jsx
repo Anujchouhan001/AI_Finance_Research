@@ -3,10 +3,14 @@ import Header from './components/Header.jsx';
 import SearchBar from './components/SearchBar.jsx';
 import ProgressTracker from './components/ProgressTracker.jsx';
 import ResultsDashboard from './components/ResultsDashboard.jsx';
+import HistoryDashboard from './components/HistoryDashboard.jsx';
 
-const API_BASE = '/api';
+// In production, VITE_API_URL will be used (e.g. https://your-backend.onrender.com/api)
+// In local dev, it falls back to '/api' which Vite proxies to localhost:5000
+const API_BASE = import.meta.env.VITE_API_URL || '/api';
 
 export default function App() {
+  const [view, setView] = useState('search'); // 'search' | 'history'
   const [state, setState] = useState('idle'); // idle | loading | done | error
   const [companyName, setCompanyName] = useState('');
   const [steps, setSteps] = useState([]);
@@ -93,27 +97,46 @@ export default function App() {
       <div className="bg-grid" />
       <div className="bg-glow" />
       <div className="app-container">
-        <Header />
+        <Header view={view} onViewChange={(v) => {
+          setView(v);
+          if (v === 'search') handleReset();
+        }} />
 
-        {(state === 'idle' || state === 'error') && (
-          <SearchBar onSearch={startResearch} />
-        )}
+        {view === 'history' ? (
+          state === 'done' && result ? (
+            <ResultsDashboard result={result} onReset={() => {
+              setResult(null);
+              setState('idle');
+            }} />
+          ) : (
+            <HistoryDashboard onSelectReport={(historicalResult) => {
+              setResult(historicalResult);
+              setState('done');
+            }} />
+          )
+        ) : (
+          <>
+            {(state === 'idle' || state === 'error') && (
+              <SearchBar onSearch={startResearch} />
+            )}
 
-        {state === 'error' && (
-          <div className="error-banner fade-in-up">
-            <p>⚠️ {error}</p>
-            <p style={{ marginTop: '0.5rem', fontSize: '0.85rem', opacity: 0.8 }}>
-              Please check your API key and try again.
-            </p>
-          </div>
-        )}
+            {state === 'error' && (
+              <div className="error-banner fade-in-up">
+                <p>⚠️ {error}</p>
+                <p style={{ marginTop: '0.5rem', fontSize: '0.85rem', opacity: 0.8 }}>
+                  Please check your API key and try again.
+                </p>
+              </div>
+            )}
 
-        {state === 'loading' && (
-          <ProgressTracker companyName={companyName} steps={steps} />
-        )}
+            {state === 'loading' && (
+              <ProgressTracker companyName={companyName} steps={steps} />
+            )}
 
-        {state === 'done' && result && (
-          <ResultsDashboard result={result} onReset={handleReset} />
+            {state === 'done' && result && (
+              <ResultsDashboard result={result} onReset={handleReset} />
+            )}
+          </>
         )}
 
         <footer className="app-footer">

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { runResearchAgent } from '../agent/researchAgent.js';
 import { fetchRealCompanyData } from '../agent/realDataFetcher.js';
 import { v4 as uuidv4 } from 'uuid';
+import prisma from '../db/prisma.js';
 
 const router = Router();
 
@@ -21,7 +22,7 @@ router.post('/research', async (req, res) => {
 
   const sessionId = uuidv4();
 
-  // Initialize session
+  // Initialize session in memory for real-time streaming
   activeSessions.set(sessionId, {
     status: 'pending',
     companyName: companyName.trim(),
@@ -31,10 +32,48 @@ router.post('/research', async (req, res) => {
     startedAt: new Date().toISOString()
   });
 
+  // Persist session to PostgreSQL
+  try {
+    await prisma.researchSession.create({
+      data: {
+        id: sessionId,
+        companyName: companyName.trim(),
+        status: 'pending',
+      }
+    });
+  } catch (dbErr) {
+    console.error('Failed to create session in Postgres:', dbErr.message);
+  }
+
   // Start research in background
   runResearchInBackground(sessionId, companyName.trim());
 
   res.json({ sessionId, companyName: companyName.trim() });
+});
+
+/**
+ * GET /api/research/history
+ * Fetch all historical research sessions from the database
+ */
+router.get('/research/history', async (req, res) => {
+  try {
+    const history = await prisma.researchSession.findMany({
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        companyName: true,
+        status: true,
+        createdAt: true,
+        updatedAt: true,
+        error: true,
+        result: true // we'll fetch the result so the frontend can display it immediately
+      }
+    });
+    res.json(history);
+  } catch (error) {
+    console.error('Failed to fetch history:', error.message);
+    res.status(500).json({ error: 'Failed to fetch research history' });
+  }
 });
 
 /**
@@ -133,6 +172,16 @@ async function runResearchInBackground(sessionId, companyName) {
       currentSession.status = 'completed';
       currentSession.result = result;
       currentSession.completedAt = new Date().toISOString();
+      
+      // Persist to Postgres
+      try {
+        await prisma.researchSession.update({
+          where: { id: sessionId },
+          data: { status: 'completed', result: result }
+        });
+      } catch (dbErr) {
+        console.error('Failed to update session in Postgres:', dbErr.message);
+      }
     }
   } catch (error) {
     console.error('Research error:', error.message);
@@ -146,6 +195,16 @@ async function runResearchInBackground(sessionId, companyName) {
       if (currentSession) {
         currentSession.status = 'error';
         currentSession.error = error.message || 'An unexpected error occurred';
+        
+        // Persist to Postgres
+        try {
+          await prisma.researchSession.update({
+            where: { id: sessionId },
+            data: { status: 'error', error: currentSession.error }
+          });
+        } catch (dbErr) {
+          console.error('Failed to update session in Postgres:', dbErr.message);
+        }
       }
     }
   }
@@ -490,7 +549,42 @@ async function runRealDataResearch(sessionId, companyName) {
     currentSession.status = 'completed';
     currentSession.result = result;
     currentSession.completedAt = new Date().toISOString();
+    
+    // Persist to Postgres
+    try {
+      await prisma.researchSession.update({
+        where: { id: sessionId },
+        data: { status: 'completed', result: result }
+      });
+    } catch (dbErr) {
+      console.error('Failed to update session in Postgres (Real Data Mode):', dbErr.message);
+    }
   }
 }
+
+/**
+ * GET /api/research/history
+ * Fetch all historical research sessions from the database
+ */
+router.get('/research/history', async (req, res) => {
+  try {
+    const history = await prisma.researchSession.findMany({
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        companyName: true,
+        status: true,
+        createdAt: true,
+        updatedAt: true,
+        error: true,
+        result: true // we'll fetch the result so the frontend can display it immediately
+      }
+    });
+    res.json(history);
+  } catch (error) {
+    console.error('Failed to fetch history:', error.message);
+    res.status(500).json({ error: 'Failed to fetch research history' });
+  }
+});
 
 export { router as researchRouter };
